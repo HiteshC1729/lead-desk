@@ -42,15 +42,24 @@ export function createApp({ db, mailer = createMailer(db), clock = () => new Dat
     }
     const leadTeam = TEAMS.includes(team) ? team : 'sales';
 
+    // Save first, email second: only the request that creates the lead may send the thank-you.
+    const result = db
+      .prepare('INSERT INTO leads (name, email, phone, message, team, submission_id) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING')
+      .run(name.trim(), email.trim(), phone ?? null, message.trim(), leadTeam, submission_id ?? null);
+
+    if (result.changes === 0) {
+      // The same form submission again, e.g. Send tapped twice.
+      const first = db
+        .prepare('SELECT id FROM leads WHERE submission_id = ? AND duplicate_of IS NULL')
+        .get(submission_id);
+      return res.json({ id: first.id });
+    }
+
     await mailer.send({
       to: email,
       subject: 'Thanks for your enquiry',
       body: `Hi ${name.trim()}, thanks for getting in touch. Our ${leadTeam} team will reply shortly.`,
     });
-
-    const result = db
-      .prepare('INSERT INTO leads (name, email, phone, message, team, submission_id) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(name.trim(), email.trim(), phone ?? null, message.trim(), leadTeam, submission_id ?? null);
 
     res.status(201).json({ id: Number(result.lastInsertRowid) });
   });
