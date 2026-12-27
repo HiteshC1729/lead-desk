@@ -1,3 +1,6 @@
+import { copyFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { openDb, migrate } from '../server/db.js';
 import { createApp } from '../server/app.js';
 import { createMailer } from '../server/lib/mailer.js';
@@ -32,4 +35,16 @@ export function addUser(db, { id, role, team }) {
     role,
     team,
   );
+}
+
+// Puts a database in the state it was in after a given migration, e.g. '002_notes.sql'.
+export function migrateUpTo(db, last) {
+  const all = join(import.meta.dirname, '../server/migrations');
+  const dir = mkdtempSync(join(tmpdir(), 'lead-desk-'));
+  try {
+    for (const file of readdirSync(all)) if (file <= last) copyFileSync(join(all, file), join(dir, file));
+    migrate(db, dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
